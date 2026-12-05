@@ -514,7 +514,37 @@ func forwardSidecarAPICall(request managementRequest) managementResponse {
 	if len(body) > maxForwardBodyBytes {
 		return managementErrorResponse(http.StatusBadGateway, "sidecar response is too large")
 	}
-	return managementResponse{StatusCode: response.StatusCode, Headers: sanitizeResponseHeaders(response.Header), Body: body}
+	// Transport boundary: CPA's authenticated plugin management dispatcher
+	// (pluginhost.ServeManagementHTTP → htmlsanitize.JSONBodyIfLikely) rewrites
+	// every string in a JSON response. Quotes inside this wrapper's body field
+	// become &#34;, so JSON.parse(body) fails while status and Content-Type stay
+	// successful. Resource routes are not sanitized and stay passive. The same
+	// anti-XSSI prefix used by the UI bridge makes the bytes fail JSON parsing,
+	// so CPA returns them unchanged. Consumers strip the prefix. They must not
+	// HTML-unescape: a literal &#34; or &amp; in user data is meaningful, and
+	// the direct sidecar /v0/management/api-call route is not escaped.
+	headers := sanitizeResponseHeaders(response.Header)
+	return managementResponse{StatusCode: response.StatusCode, Headers: headers, Body: protectPluginManagementJSON(body)}
+}
+
+// protectPluginManagementJSON marks a sidecar management wrapper so CPA's
+// authenticated management sanitizer leaves the bytes unchanged.
+func protectPluginManagementJSON(body []byte) []byte {
+	if bytes.HasPrefix(body, []byte(uiBridgeBodyPrefix)) {
+		return body
+	}
+	protected := make([]byte, 0, len(uiBridgeBodyPrefix)+len(body))
+	protected = append(protected, uiBridgeBodyPrefix...)
+	return append(protected, body...)
+}
+
+// decodePluginManagementJSON reverses protectPluginManagementJSON. It does not
+// decode HTML entities.
+func decodePluginManagementJSON(body []byte) []byte {
+	if bytes.HasPrefix(body, []byte(uiBridgeBodyPrefix)) {
+		return body[len(uiBridgeBodyPrefix):]
+	}
+	return body
 }
 
 func forwardSidecarUIAsset(request managementRequest, asset string) managementResponse {

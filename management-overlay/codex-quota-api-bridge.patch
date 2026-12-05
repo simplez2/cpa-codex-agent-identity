@@ -1,14 +1,38 @@
 --- a/src/services/api/apiCall.ts
 +++ b/src/services/api/apiCall.ts
-@@ -73,20 +73,39 @@
+@@ -73,20 +73,74 @@
    if (status && message) return `${status} ${message}`.trim();
    if (status) return `HTTP ${status}`;
    return message || 'Request failed';
  };
  
++const PLUGIN_MANAGEMENT_BODY_PREFIX = ")]}',\n";
++
++const decodePluginManagementBody = (data: unknown): unknown => {
++  if (typeof data !== 'string') return data;
++  const text = data.startsWith(PLUGIN_MANAGEMENT_BODY_PREFIX)
++    ? data.slice(PLUGIN_MANAGEMENT_BODY_PREFIX.length)
++    : data;
++  const trimmed = text.trim();
++  if (!trimmed) return {};
++  try {
++    return JSON.parse(trimmed);
++  } catch {
++    return text;
++  }
++};
++
++const requireJSONLookingContent = (statusCode: number, body: unknown): void => {
++  if (statusCode < 200 || statusCode >= 300 || typeof body !== 'string') return;
++  const trimmed = body.trim();
++  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return;
++  JSON.parse(trimmed);
++};
++
 +const normalizeApiCallResult = (response: Record<string, unknown>): ApiCallResult => {
 +  const statusCode = Number(response?.status_code ?? 0);
 +  const header = (response?.header ?? {}) as Record<string, string[]>;
++  requireJSONLookingContent(statusCode, response?.body);
 +  const { bodyText, body } = normalizeBody(response?.body);
 +
 +  return {
@@ -43,11 +67,22 @@
 +    if (!['/api-call', '/codex-agent-identity/api-call'].includes(normalizedEndpoint)) {
 +      throw new Error('Invalid management API endpoint');
 +    }
++    const transportConfig: AxiosRequestConfig =
++      normalizedEndpoint === '/codex-agent-identity/api-call'
++        ? {
++            ...config,
++            responseType: 'text',
++            transformResponse: [decodePluginManagementBody],
++          }
++        : (config ?? {});
 +    const response = await apiClient.post<Record<string, unknown>>(
 +      normalizedEndpoint,
 +      payload,
-+      config
++      transportConfig
 +    );
++    if (typeof response !== 'object' || response === null) {
++      throw new Error('Management API response is not valid JSON');
++    }
 +    return normalizeApiCallResult(response);
    },
  };

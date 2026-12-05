@@ -99,13 +99,14 @@ diff --git a/src/components/quota/quotaConfigs.ts b/src/components/quota/quotaCo
 index c79102e871432e978b91f5343c8c20074764398e..b6afb535a2ff0c30d743258b6a6becff7da14bde 100644
 --- a/src/components/quota/quotaConfigs.ts
 +++ b/src/components/quota/quotaConfigs.ts
-@@ -56,0 +57,3 @@ import {
+@@ -56,0 +57,4 @@ import {
 +  normalizeCodexResetCreditConsumeOutcome,
 +  buildCodexResetCreditConsumePayload,
 +  canUseCodexResetCredit,
++  resetCreditDateLabel,
 @@ -99 +102 @@ type CodexResetCreditsData = {
 -  credits: CodexRateLimitResetCredit[];
-+  credits: CodexRateLimitResetCredit[] | null;
++  credits: CodexRateLimitResetCredit[] | null; applicableCount?: number | null;
 @@ -107 +110,2 @@ type CodexQuotaData = {
 -  rateLimitResetCredits: CodexRateLimitResetCredit[];
 +  rateLimitResetCreditsApplicableCount: number | null;
@@ -129,18 +130,21 @@ index c79102e871432e978b91f5343c8c20074764398e..b6afb535a2ff0c30d743258b6a6becff
 @@ -566 +578 @@ const fetchCodexResetCredits = async (
 -        credits: [],
 +        credits: null,
-@@ -579 +591 @@ const fetchCodexResetCredits = async (
+@@ -572 +584 @@ const fetchCodexResetCredits = async (
+-      availableCount: summary.availableCount,
++      availableCount: summary.availableCount, applicableCount: summary.applicableCount,
+@@ -579 +592 @@ const fetchCodexResetCredits = async (
 -      credits: [],
 +      credits: null,
-@@ -616,0 +629,3 @@ const fetchCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQ
-+  const rateLimitResetCreditsApplicableCount = normalizeNumberValue(
+@@ -616,0 +630,3 @@ const fetchCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQ
++  const usageApplicableCount = normalizeNumberValue(
 +    resetCredits?.applicable_available_count ?? resetCredits?.applicableAvailableCount
 +  );
 @@ -619 +634 @@ const fetchCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQ
 -    resetCreditsData.credits.length > 0 ? resetCreditsData.credits.length : null;
 +    (resetCreditsData.credits?.length ?? 0) > 0 ? (resetCreditsData.credits?.length ?? null) : null;
 @@ -629,0 +645 @@ const fetchCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQ
-+    rateLimitResetCreditsApplicableCount,
++    rateLimitResetCreditsApplicableCount: usageApplicableCount ?? resetCreditsData.applicableCount ?? null,
 @@ -650 +666,2 @@ const consumeCodexRateLimitResetCredit = async (
 -  t: TFunction
 +  t: TFunction,
@@ -170,7 +174,7 @@ index c79102e871432e978b91f5343c8c20074764398e..b6afb535a2ff0c30d743258b6a6becff
 +  option?: QuotaResetOption
 +): Promise<CodexQuotaData> => {
 +  await consumeCodexRateLimitResetCredit(file, t, option?.requestValue);
-@@ -679,0 +709,47 @@ const resetCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQ
+@@ -679,0 +709,55 @@ const resetCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQ
 +const getCodexResetOptions = (quota: CodexQuotaState, t: TFunction): QuotaResetOption[] => {
 +  const credits = [...(quota.rateLimitResetCredits ?? [])]
 +    .filter((credit) => credit.id.trim())
@@ -190,9 +194,11 @@ index c79102e871432e978b91f5343c8c20074764398e..b6afb535a2ff0c30d743258b6a6becff
 +    return credits.map((credit, index) => {
 +      const grantedAt =
 +        formatShanghaiDateTime(credit.grantedAt) || t('codex_quota.reset_credit_time_unknown');
-+      const expiresAt = credit.expiresAt
-+        ? formatShanghaiDateTime(credit.expiresAt) || t('codex_quota.reset_credit_time_unknown')
-+        : t('codex_quota.reset_credit_never_expires');
++      const expiresAt = resetCreditDateLabel(
++        credit.expiresAt,
++        formatShanghaiDateTime,
++        t('codex_quota.reset_credit_time_unknown')
++      );
 +      return {
 +        key: `credit-${index}`,
 +        label: credit.title || t('codex_quota.reset_credit_number', { index: index + 1 }),
@@ -205,7 +211,13 @@ index c79102e871432e978b91f5343c8c20074764398e..b6afb535a2ff0c30d743258b6a6becff
 +    });
 +  }
 +
-+  if ((quota.rateLimitResetCreditsAvailableCount ?? 0) > 0) {
++  const applicableCount = quota.rateLimitResetCreditsApplicableCount;
++  const bankedCount = quota.rateLimitResetCreditsAvailableCount ?? 0;
++  if (
++    quota.rateLimitResetCredits === null &&
++    bankedCount > 0 &&
++    (applicableCount == null || applicableCount > 0)
++  ) {
 +    return [
 +      {
 +        key: 'next-available-credit',
@@ -218,9 +230,27 @@ index c79102e871432e978b91f5343c8c20074764398e..b6afb535a2ff0c30d743258b6a6becff
 +  return [];
 +};
 +
-@@ -900 +976 @@ const renderCodexItems = (
+@@ -899,2 +975,3 @@ const renderCodexItems = (
+   const rateLimitResetCreditsAvailableCount = quota.rateLimitResetCreditsAvailableCount ?? null;
 -  const rateLimitResetCredits = quota.rateLimitResetCredits ?? [];
++  const rateLimitResetCreditsApplicableCount = quota.rateLimitResetCreditsApplicableCount ?? null;
 +  const rateLimitResetCredits = quota.rateLimitResetCredits ?? null;
+@@ -949,7 +1026,15 @@ const renderCodexItems = (
+     if (rateLimitResetCreditsAvailableCount !== null) {
+       appendPlanItem(
+         'reset-credits',
+         t('codex_quota.reset_credits_label'),
+         rateLimitResetCreditsAvailableCount.toString()
+       );
+     }
++
++    if (rateLimitResetCreditsApplicableCount !== null) {
++      appendPlanItem(
++        'reset-credits-applicable',
++        t('codex_quota.reset_credits_applicable_label'),
++        rateLimitResetCreditsApplicableCount.toString()
++      );
++    }
 @@ -960 +1036 @@ const renderCodexItems = (
 -  if (rateLimitResetCredits.length > 0) {
 +  if ((rateLimitResetCredits?.length ?? 0) === 0 && rateLimitResetCreditsError) {
@@ -277,7 +307,7 @@ index c79102e871432e978b91f5343c8c20074764398e..b6afb535a2ff0c30d743258b6a6becff
 +    rateLimitResetCreditsAvailableCount: null,
 +    rateLimitResetCreditsApplicableCount: null,
 +    rateLimitResetCredits: null,
-@@ -1337,0 +1398 @@ export const CODEX_CONFIG: QuotaConfig<CodexQuotaState, CodexQuotaData> = {
+@@ -1337,0 +1416 @@ export const CODEX_CONFIG: QuotaConfig<CodexQuotaState, CodexQuotaData> = {
 +    rateLimitResetCreditsApplicableCount: data.rateLimitResetCreditsApplicableCount,
 @@ -1344 +1405,3 @@ export const CODEX_CONFIG: QuotaConfig<CodexQuotaState, CodexQuotaData> = {
 -    rateLimitResetCredits: [],
@@ -291,18 +321,18 @@ index 77994d7acb440fa86660ee119ce9e76cc04c89a8..09efe5a39072ef2143b7f6fd456445e7
 @@ -393,2 +393,3 @@
 -    "reset_credits_label": "Manual resets",
 -    "reset_credits_expiry_label": "Manual reset expiry (GMT+8)",
-+    "reset_credits_label": "Reset credits",
-+    "reset_credits_applicable_label": "Currently applicable resets",
++    "reset_credits_label": "Banked reset credits",
++    "reset_credits_applicable_label": "Currently applicable reset credits",
 +    "reset_credits_expiry_label": "Select a reset credit (GMT+8)",
 @@ -395,0 +397,6 @@
 +    "reset_credit_picker_label": "Select a reset credit (all times GMT+8)",
 +    "reset_credit_time_range": "Granted: {{grantedAt}} · Expires: {{expiresAt}}",
 +    "reset_credit_time_unknown": "Not provided by upstream",
-+    "reset_credit_never_expires": "Never expires",
++    "reset_credit_never_expires": "Not provided by upstream",
 +    "reset_credit_next_available": "Let the upstream select the next reset credit",
-+    "reset_credit_details_unavailable": "This credential exposes only the count; the upstream will select the next available credit",
++    "reset_credit_details_unavailable": "Only counts were returned. Grant time, expiry time, and individual credit selection are unavailable. The quota window reset time is not a credit date.",
 @@ -396,0 +404 @@
-+    "reset_credits_expiry_unavailable": "Credit details are unavailable from upstream; the available count can still be redeemed automatically",
++    "reset_credits_expiry_unavailable": "Banked count is every stored reset credit. Currently applicable count is how many can be used now; zero means none are usable. Grant time, expiry time, and individual selection are unavailable. The quota window reset time is not a credit date.",
 @@ -398 +406 @@
 -    "reset_button": "Reset quota",
 +    "reset_button": "Use selected credit",
@@ -356,18 +386,18 @@ index 22fc9e91552a698c101dd256db63c8c94e43cf08..1d88a4c82568c45835138837d62abd40
 -    "reset_confirm_button": "确认重置",
 -    "reset_success": "已重置 \"{{name}}\" 的 Codex 额度",
 -    "reset_failed": "重置 \"{{name}}\" 的 Codex 额度失败：{{message}}",
-+    "reset_credits_label": "重置券",
-+    "reset_credits_applicable_label": "当前可用重置券",
++    "reset_credits_label": "已存储重置券",
++    "reset_credits_applicable_label": "当前可使用重置券",
 +    "reset_credits_expiry_label": "选择重置券（东八区）",
 +    "reset_credit_number": "第 {{index}} 张",
 +    "reset_credit_picker_label": "选择要使用的重置券（时间均为东八区）",
 +    "reset_credit_time_range": "发放：{{grantedAt}} · 过期：{{expiresAt}}",
 +    "reset_credit_time_unknown": "上游未提供",
-+    "reset_credit_never_expires": "永不过期",
++    "reset_credit_never_expires": "上游未提供",
 +    "reset_credit_next_available": "由上游选择下一张重置券",
-+    "reset_credit_details_unavailable": "当前凭据只能读取数量；使用时由上游自动选择下一张可用券",
++    "reset_credit_details_unavailable": "上游只返回了数量。发放时间、过期时间和指定某一张券都不可用。额度窗口的重置时间不是重置券日期。",
 +    "reset_credits_expiry_failed": "重置券过期时间获取失败：{{message}}",
-+    "reset_credits_expiry_unavailable": "单券明细：上游未提供（当前凭据仍可按可用数量使用，由上游自动选择）",
++    "reset_credits_expiry_unavailable": "已存储数量是全部重置券；当前可使用数量是现在能用的张数，为 0 表示现在都不能用。发放时间、过期时间和指定某一张券都不可用。额度窗口的重置时间不是重置券日期。",
 +    "reset_credits_invalid_payload": "重置券过期时间响应格式无效",
 +    "reset_button": "使用所选重置券",
 +    "reset_confirm_title": "使用 Codex 重置券",
@@ -394,18 +424,18 @@ index 394c5f5d2dcf7f1b0a8f9d40b6376015ea03eafa..745be964ba1dc3766d988a6064d8f098
 -    "reset_confirm_button": "確認重置",
 -    "reset_success": "已重置「{{name}}」的 Codex 配額",
 -    "reset_failed": "重置「{{name}}」的 Codex 配額失敗：{{message}}",
-+    "reset_credits_label": "重置券",
-+    "reset_credits_applicable_label": "目前可用重置券",
++    "reset_credits_label": "已儲存重置券",
++    "reset_credits_applicable_label": "目前可使用重置券",
 +    "reset_credits_expiry_label": "選擇重置券（東八區）",
 +    "reset_credit_number": "第 {{index}} 張",
 +    "reset_credit_picker_label": "選擇要使用的重置券（時間均為東八區）",
 +    "reset_credit_time_range": "發放：{{grantedAt}} · 過期：{{expiresAt}}",
 +    "reset_credit_time_unknown": "上游未提供",
-+    "reset_credit_never_expires": "永不過期",
++    "reset_credit_never_expires": "上游未提供",
 +    "reset_credit_next_available": "由上游選擇下一張重置券",
-+    "reset_credit_details_unavailable": "目前憑證只能讀取數量；使用時由上游自動選擇下一張可用券",
++    "reset_credit_details_unavailable": "上游只回傳了數量。發放時間、過期時間和指定某一張券都不可用。額度視窗的重置時間不是重置券日期。",
 +    "reset_credits_expiry_failed": "重置券過期時間取得失敗：{{message}}",
-+    "reset_credits_expiry_unavailable": "單券明細：上游未提供（目前憑證仍可按可用數量使用，由上游自動選擇）",
++    "reset_credits_expiry_unavailable": "已儲存數量是全部重置券；目前可使用數量是現在能用的張數，為 0 表示現在都不能用。發放時間、過期時間和指定某一張券都不可用。額度視窗的重置時間不是重置券日期。",
 +    "reset_credits_invalid_payload": "重置券過期時間回應格式無效",
 +    "reset_button": "使用所選重置券",
 +    "reset_confirm_title": "使用 Codex 重置券",
@@ -532,7 +562,7 @@ index c63d4b811343f7748cc2cedee1749d7d4f414b09..23687c92894c3aea99a428c9cd963330
 +  description: string;
 @@ -10 +12 @@ export interface CodexResetCreditsSummary {
 -  credits: CodexResetCredit[];
-+  credits: CodexResetCredit[] | null;
++  credits: CodexResetCredit[] | null; applicableCount: number | null;
 @@ -13,0 +16,12 @@ export interface CodexResetCreditsSummary {
 +interface CodexResetCreditAvailability {
 +  rateLimitResetCreditsAvailableCount?: number | null;
@@ -636,16 +666,19 @@ index c63d4b811343f7748cc2cedee1749d7d4f414b09..23687c92894c3aea99a428c9cd963330
 +
 @@ -78 +163 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -      return { availableCount: null, credits: [], invalidPayload: true };
-+      return { availableCount: null, credits: null, invalidPayload: true };
++      return { availableCount: null, applicableCount: null, credits: null, invalidPayload: true };
 @@ -83 +168 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -      return { availableCount: null, credits: [], invalidPayload: true };
-+      return { availableCount: null, credits: null, invalidPayload: true };
++      return { availableCount: null, applicableCount: null, credits: null, invalidPayload: true };
 @@ -89 +174 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -    return { availableCount: null, credits: [], invalidPayload: true };
-+    return { availableCount: null, credits: null, invalidPayload: true };
++    return { availableCount: null, applicableCount: null, credits: null, invalidPayload: true };
 @@ -98 +183 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -    : [];
 +    : null;
+@@ -101 +186 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
+-    availableCount: normalizeNumberValue(record.available_count ?? record.availableCount),
++    availableCount: normalizeNumberValue(record.available_count ?? record.availableCount), applicableCount: normalizeNumberValue(record.applicable_available_count ?? record.applicableAvailableCount),
 @@ -107,4 +192,11 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -export const formatShanghaiDateTime = (value: string): string => {
 -  const date = new Date(value);
@@ -662,12 +695,23 @@ index c63d4b811343f7748cc2cedee1749d7d4f414b09..23687c92894c3aea99a428c9cd963330
 +      .map((part) => [part.type, part.value])
 +  );
 +  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+@@ -111,0 +211,10 @@ export const formatShanghaiDateTime = (value: string): string => {
++
++export const resetCreditDateLabel = (
++  expiresAt: string | null | undefined,
++  format: (value: string) => string,
++  unknownLabel: string
++): string => {
++  const trimmed = expiresAt?.trim() ?? '';
++  if (!trimmed) return unknownLabel;
++  return format(trimmed) || unknownLabel;
++};
 diff --git a/tests/codexResetCredits.test.ts b/tests/codexResetCredits.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..74c513cff035448abf5500c83b22b60137ec1e25
 --- /dev/null
 +++ b/tests/codexResetCredits.test.ts
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,250 @@
 +import { describe, expect, test } from 'bun:test';
 +import {
 +  buildCodexResetCreditConsumePayload,
@@ -675,7 +719,10 @@ index 0000000000000000000000000000000000000000..74c513cff035448abf5500c83b22b601
 +  formatShanghaiDateTime,
 +  normalizeCodexResetCreditConsumeOutcome,
 +  normalizeCodexResetCreditsPayload,
++  resetCreditDateLabel,
 +} from '../src/utils/quota/resetCredits';
++import en from '../src/i18n/locales/en.json';
++import zh from '../src/i18n/locales/zh-CN.json';
 +
 +describe('Codex reset credit details', () => {
 +  test('preserves null credits when upstream only exposes a count', () => {
@@ -687,6 +734,7 @@ index 0000000000000000000000000000000000000000..74c513cff035448abf5500c83b22b601
 +      })
 +    ).toEqual({
 +      availableCount: 1,
++      applicableCount: 0,
 +      credits: null,
 +      invalidPayload: false,
 +    });
@@ -695,6 +743,7 @@ index 0000000000000000000000000000000000000000..74c513cff035448abf5500c83b22b601
 +  test('distinguishes a successful empty detail list', () => {
 +    expect(normalizeCodexResetCreditsPayload({ credits: [], available_count: 0 })).toEqual({
 +      availableCount: 0,
++      applicableCount: null,
 +      credits: [],
 +      invalidPayload: false,
 +    });
@@ -759,12 +808,79 @@ index 0000000000000000000000000000000000000000..74c513cff035448abf5500c83b22b601
 +    ]);
 +  });
 +
++  test('does not treat a missing date as never expiring', () => {
++    expect(resetCreditDateLabel(null, () => 'formatted', 'unknown')).toBe('unknown');
++    expect(resetCreditDateLabel('   ', () => 'formatted', 'unknown')).toBe('unknown');
++    expect(resetCreditDateLabel('2026-08-01T00:00:00Z', (value) => value, 'unknown')).toBe(
++      '2026-08-01T00:00:00Z'
++    );
++  });
++
++  test('keeps a real dated credit and drops an expired credit', () => {
++    const summary = normalizeCodexResetCreditsPayload({
++      available_count: 2,
++      applicable_available_count: 1,
++      credits: [
++        {
++          id: 'credit-1',
++          reset_type: 'codex_rate_limits',
++          status: 'available',
++          granted_at: '2026-07-01T00:00:00Z',
++          expires_at: '2026-08-01T00:00:00Z',
++        },
++        {
++          id: 'credit-expired',
++          reset_type: 'codex_rate_limits',
++          status: 'expired',
++          granted_at: '2026-01-01T00:00:00Z',
++          expires_at: '2026-02-01T00:00:00Z',
++        },
++      ],
++    });
++    expect(summary.credits?.map((credit) => credit.id)).toEqual(['credit-1']);
++    expect(summary.credits?.[0]?.expiresAt).toBe('2026-08-01T00:00:00Z');
++  });
++
++  test('explains summary-only counts in English and Chinese without inventing dates', () => {
++    for (const copy of [
++      en.codex_quota.reset_credits_expiry_unavailable,
++      en.codex_quota.reset_credit_details_unavailable,
++    ]) {
++      expect(copy).toMatch(/selection/i);
++      expect(copy).toMatch(/quota window reset time/i);
++      expect(copy).not.toMatch(/Never expires/);
++    }
++    expect(en.codex_quota.reset_credits_label).toMatch(/Banked/);
++    expect(en.codex_quota.reset_credits_applicable_label).toMatch(/applicable/i);
++    for (const copy of [
++      zh.codex_quota.reset_credits_expiry_unavailable,
++      zh.codex_quota.reset_credit_details_unavailable,
++    ]) {
++      expect(copy).toContain('指定某一张券');
++      expect(copy).toContain('额度窗口的重置时间');
++      expect(copy).not.toContain('永不过期');
++    }
++    expect(zh.codex_quota.reset_credits_label).toContain('已存储');
++    expect(zh.codex_quota.reset_credits_applicable_label).toContain('当前可使用');
++  });
++
 +  test('rejects invalid payloads without pretending detail is empty', () => {
 +    expect(normalizeCodexResetCreditsPayload('not-json')).toEqual({
 +      availableCount: null,
++      applicableCount: null,
 +      credits: null,
 +      invalidPayload: true,
 +    });
++  });
++
++  test('keeps a reported applicable count of zero from the detail payload', () => {
++    expect(
++      normalizeCodexResetCreditsPayload({
++        credits: [],
++        available_count: 2,
++        applicable_available_count: 0,
++      }).applicableCount
++    ).toBe(0);
 +  });
 +});
 +

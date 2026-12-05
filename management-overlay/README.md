@@ -42,10 +42,18 @@ actionable only after the account reaches an eligible rate limit. When
 `applicable_available_count` is present, it is authoritative for whether the
 action is enabled; `available_count` remains the total banked count shown to the
 user. Older responses that omit the applicable count fall back to the banked
-count for compatibility. When detail rows are unavailable, the request omits
-`credit_id` and lets the upstream select the next applicable credit. No expiry
+count for compatibility. When detail rows are unavailable (`credits: null`), the overlay states the
+banked count and the currently applicable count in English and Chinese, and
+says that grant time, expiry time, and individual selection are unavailable.
+It does not offer a dated credit and does not treat a missing timestamp as a
+credit that never expires. A successful empty list (`credits: []`) stays
+distinct from unavailable detail. The request omits `credit_id` only when the
+caller is asking the upstream to choose the next applicable credit. No expiry
 is guessed from the monthly quota window, because that reset time is not the
-reset credit's expiry. The sidecar forwards the request body unchanged for both
+reset credit's expiry. Quota responses must parse as JSON; HTTP 200 alone is
+not acceptance. The plugin api-call route prefixes its JSON so CPA's
+authenticated management sanitizer does not turn quotes into `&#34;`; the
+overlay removes that prefix and does not HTML-decode the payload. The sidecar forwards the request body unchanged for both
 Agent Identity and mounted `codex_access_token` credentials.
 
 The overlay intentionally does not modify the CPA plugin card or add a

@@ -64,6 +64,25 @@ make verify-published-release
    source version, registry state, artifact naming, tests, and checksums before
    publishing the GitHub prerelease and versioned GHCR images. It does not move
    GitHub Latest or GHCR latest before the exact artifacts pass acceptance.
+
+   Before either publishing job runs, a read-only preflight looks up the GitHub
+   Release for that tag and the versioned GHCR manifest. A verified HTTP 404 is
+   the only "missing" result. HTTP 401/403 and network or server failures are
+   unknown and fail closed, so the workflow does not publish when it cannot
+   tell whether the asset already exists. The decision is:
+
+   | GitHub Release | Versioned GHCR image | Action |
+   | --- | --- | --- |
+   | Verified absent | Verified absent | Publish both |
+   | Verified absent | Present, with a digest | Reuse the image; create only the missing Release |
+   | Present, with checksums and archives | Verified absent | Reuse the Release; push only the missing image |
+   | Present, with checksums and archives | Present, with a digest | Reuse both; do not rebuild or upload |
+   | Present but missing those assets, or either lookup failed | Any | Fail closed |
+
+   Re-running a historical tag therefore cannot silently replace
+   `ghcr.io/<repository>:<tag>`. The separate **Promote verified container**
+   workflow remains the only place that moves the mutable `latest` alias, and
+   only onto a digest that was already verified.
 5. **Verify downloads.** Download both Linux plugin archives from the release,
    verify `checksums.txt`, record the exact byte sizes and SHA-256 values, and
    confirm each archive contains `codex-agent-identity.so` at its root.
