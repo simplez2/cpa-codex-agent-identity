@@ -13,6 +13,38 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      decision: ${{ steps.guard.outputs.decision }}
+      release_state: ${{ steps.guard.outputs.release_state }}
+      image_state: ${{ steps.guard.outputs.image_state }}
+      image_digest: ${{ steps.guard.outputs.image_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            plugin/codex-agent-identity/go.sum
+      - name: Read-only version immutability preflight
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run ./.github/scripts/release-preflight.go \
+            -repository "${GITHUB_REPOSITORY}" \
+            -tag "${GITHUB_REF_NAME}" \
+            -github-output "${GITHUB_OUTPUT}"
+
   verify:
     runs-on: ubuntu-24.04
     steps:
@@ -47,7 +79,8 @@ jobs:
 
   artifacts:
     name: Build linux/${{ matrix.goarch }}
-    needs: verify
+    needs: [verify, preflight]
+    if: needs.verify.result == 'success' && needs.preflight.result == 'success' && needs.preflight.outputs.release_state == 'missing'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -106,7 +139,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [artifacts, container]
+    needs: [verify, preflight, artifacts, container]
+    if: always() && !cancelled() && needs.verify.result == 'success' && needs.preflight.result == 'success' && needs.preflight.outputs.release_state == 'missing' && needs.artifacts.result == 'success' && (needs.container.result == 'success' || needs.container.result == 'skipped')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -131,7 +165,8 @@ jobs:
             --generate-notes
 
   container:
-    needs: verify
+    needs: [verify, preflight]
+    if: needs.verify.result == 'success' && needs.preflight.result == 'success' && needs.preflight.outputs.image_state == 'missing'
     runs-on: ubuntu-24.04
     env:
       BUILDX_METADATA_PROVENANCE: "disabled"

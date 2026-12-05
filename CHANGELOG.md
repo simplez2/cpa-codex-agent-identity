@@ -8,6 +8,10 @@ workflow has produced and checksummed the artifacts.
 
 ### Fixed
 
+- Keep JSON inside the CPA plugin management api-call wrapper valid. CPA's authenticated management route HTML-escapes JSON string values before the response leaves the process; the plugin now marks that one response so the sanitizer leaves it unchanged. Quota readers require parseable JSON and do not HTML-decode user data. The passive resource route and the direct sidecar wrapper are unchanged.
+- Explain summary-only reset credits in English and Chinese: banked count is not the currently applicable count, `null` detail is not an empty list, and a missing date is not treated as never expiring. The quota window reset time is not used as a credit date.
+- Refuse to rebuild or replace an existing versioned GHCR image or GitHub Release when a tag workflow is re-run. A read-only preflight distinguishes a verified missing asset from an authorization or network failure and fails closed on the latter.
+
 - Bundle the complete Codex Agent Identity management UI into the CPA plugin
   artifact, so the native plugin-pages entry no longer depends on a
   browser-reachable `/agent-identity/` reverse proxy.

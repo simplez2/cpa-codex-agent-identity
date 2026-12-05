@@ -46,19 +46,35 @@ endpoint still exposed aggregate counts. The sidecar's compatible fallback is:
 
 This is an illustrative response shape, **not a promised balance**.
 
-- `available_count` is banked credit count; `applicable_available_count` governs
-  current eligibility when provided. A banked credit is not necessarily usable now.
+- `available_count` is the banked count: every stored reset credit.
+  `applicable_available_count`, when present, is how many of those credits can
+  be used against the current quota window. Zero means none are usable now,
+  even when the banked count is greater than zero.
 - `credits: null` means detail is unavailable. `credits: []` means a successful
   empty detail list. Do not treat them as equivalent.
-- Without credit IDs and dates, neither a plugin nor a UI can select a credit
-  by grant/expiry time. The quota window's reset time is not a credit expiry.
-- The optional [management overlay](../management-overlay/README.md) has code
-  for per-credit selection and UTC+8 dates when details are provided. It is not
-  included by merely installing the `.so`; live redemption is not part of our
-  acceptance tests.
-- A separate management-plugin response escaping discrepancy is tracked in the
-  [issue list](https://github.com/simplez2/cpa-codex-agent-identity/issues?q=is%3Aissue%20label%3A%22area%3Aquota%22).
-  Do not treat the bridge's HTTP 200 alone as proof of valid JSON.
+- A summary-only response (`credits: null` plus counts) does not include grant
+  times, expiry times, or credit IDs. Individual selection is unavailable.
+  Do not substitute the quota window's reset time, and do not describe a
+  missing date as a credit that never expires.
+- Per-credit dates and selection are offered only when the payload includes
+  the credit ID and the corresponding timestamp. An expired credit is not
+  selectable. A credit ID with no timestamp can be identified, but its date
+  stays unavailable.
+- The optional [management overlay](../management-overlay/README.md) shows that
+  explanation and can select a credit only when IDs and dates were actually
+  returned. It is not included by merely installing the `.so`, and it does not
+  replace CPA's credential controls. Live redemption is not part of acceptance.
+- The direct sidecar `POST /v0/management/api-call` wrapper returns the upstream
+  JSON in `body`. The authenticated CPA plugin route
+  `POST /v0/management/codex-agent-identity/api-call` crosses CPA's management
+  sanitizer (`pluginhost.ServeManagementHTTP` → `htmlsanitize.JSONBodyIfLikely`
+  on stock CPA v7.2.152), which rewrites quotes inside JSON strings to `&#34;`.
+  This repository adapts only that plugin response, with the same `)]}',\n`
+  prefix already used by the UI bridge, so the sanitizer leaves the bytes
+  unchanged. Resource routes stay passive and are not prefixed. Consumers strip
+  the prefix and require the inner body to parse as JSON; they do not
+  HTML-decode, because a literal `&#34;` or `&amp;` in user data must survive.
+  HTTP 200 alone is not quota-data acceptance.
 
 **Never consume a reset credit to diagnose quota visibility.** No reset-credit
 consumption is authorized by these instructions.
@@ -75,4 +91,8 @@ and private CPA-to-sidecar connectivity remain prerequisites. Follow
 upgrading production.
 
 中文：PAT 尽量走 CPA 原生路径，JWT 仍需动态签名桥接，两者不能混称完全原生。
-额度券只有数量时，不能推测日期或指定某张券；功能兼容不等于绕过上游权限。
+只有数量时，已存储数量不等于当前可使用数量；`credits: null` 不是空列表。
+发放时间、过期时间和指定某一张券都不可用，不能把额度窗口的重置时间当成券的日期，
+也不能把缺少日期说成永不过期。插件管理路由的 JSON 保护只作用于 CPA 认证管理响应，
+资源路由和 sidecar 直连包装保持原样；消费者确认正文是 JSON，而不做 HTML 反转义。
+功能兼容不等于绕过上游权限。
