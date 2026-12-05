@@ -106,7 +106,7 @@ index c79102e871432e978b91f5343c8c20074764398e..b6afb535a2ff0c30d743258b6a6becff
 +  resetCreditDateLabel,
 @@ -99 +102 @@ type CodexResetCreditsData = {
 -  credits: CodexRateLimitResetCredit[];
-+  credits: CodexRateLimitResetCredit[] | null;
++  credits: CodexRateLimitResetCredit[] | null; applicableCount?: number | null;
 @@ -107 +110,2 @@ type CodexQuotaData = {
 -  rateLimitResetCredits: CodexRateLimitResetCredit[];
 +  rateLimitResetCreditsApplicableCount: number | null;
@@ -130,18 +130,21 @@ index c79102e871432e978b91f5343c8c20074764398e..b6afb535a2ff0c30d743258b6a6becff
 @@ -566 +578 @@ const fetchCodexResetCredits = async (
 -        credits: [],
 +        credits: null,
-@@ -579 +591 @@ const fetchCodexResetCredits = async (
+@@ -572 +584 @@ const fetchCodexResetCredits = async (
+-      availableCount: summary.availableCount,
++      availableCount: summary.availableCount, applicableCount: summary.applicableCount,
+@@ -579 +592 @@ const fetchCodexResetCredits = async (
 -      credits: [],
 +      credits: null,
 @@ -616,0 +630,3 @@ const fetchCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQ
-+  const rateLimitResetCreditsApplicableCount = normalizeNumberValue(
++  const usageApplicableCount = normalizeNumberValue(
 +    resetCredits?.applicable_available_count ?? resetCredits?.applicableAvailableCount
 +  );
 @@ -619 +634 @@ const fetchCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQ
 -    resetCreditsData.credits.length > 0 ? resetCreditsData.credits.length : null;
 +    (resetCreditsData.credits?.length ?? 0) > 0 ? (resetCreditsData.credits?.length ?? null) : null;
 @@ -629,0 +645 @@ const fetchCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQ
-+    rateLimitResetCreditsApplicableCount,
++    rateLimitResetCreditsApplicableCount: usageApplicableCount ?? resetCreditsData.applicableCount ?? null,
 @@ -650 +666,2 @@ const consumeCodexRateLimitResetCredit = async (
 -  t: TFunction
 +  t: TFunction,
@@ -559,7 +562,7 @@ index c63d4b811343f7748cc2cedee1749d7d4f414b09..23687c92894c3aea99a428c9cd963330
 +  description: string;
 @@ -10 +12 @@ export interface CodexResetCreditsSummary {
 -  credits: CodexResetCredit[];
-+  credits: CodexResetCredit[] | null;
++  credits: CodexResetCredit[] | null; applicableCount: number | null;
 @@ -13,0 +16,12 @@ export interface CodexResetCreditsSummary {
 +interface CodexResetCreditAvailability {
 +  rateLimitResetCreditsAvailableCount?: number | null;
@@ -663,16 +666,19 @@ index c63d4b811343f7748cc2cedee1749d7d4f414b09..23687c92894c3aea99a428c9cd963330
 +
 @@ -78 +163 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -      return { availableCount: null, credits: [], invalidPayload: true };
-+      return { availableCount: null, credits: null, invalidPayload: true };
++      return { availableCount: null, applicableCount: null, credits: null, invalidPayload: true };
 @@ -83 +168 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -      return { availableCount: null, credits: [], invalidPayload: true };
-+      return { availableCount: null, credits: null, invalidPayload: true };
++      return { availableCount: null, applicableCount: null, credits: null, invalidPayload: true };
 @@ -89 +174 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -    return { availableCount: null, credits: [], invalidPayload: true };
-+    return { availableCount: null, credits: null, invalidPayload: true };
++    return { availableCount: null, applicableCount: null, credits: null, invalidPayload: true };
 @@ -98 +183 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -    : [];
 +    : null;
+@@ -101 +186 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
+-    availableCount: normalizeNumberValue(record.available_count ?? record.availableCount),
++    availableCount: normalizeNumberValue(record.available_count ?? record.availableCount), applicableCount: normalizeNumberValue(record.applicable_available_count ?? record.applicableAvailableCount),
 @@ -107,4 +192,11 @@ export const normalizeCodexResetCreditsPayload = (payload: unknown): CodexResetC
 -export const formatShanghaiDateTime = (value: string): string => {
 -  const date = new Date(value);
@@ -705,7 +711,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..74c513cff035448abf5500c83b22b60137ec1e25
 --- /dev/null
 +++ b/tests/codexResetCredits.test.ts
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,250 @@
 +import { describe, expect, test } from 'bun:test';
 +import {
 +  buildCodexResetCreditConsumePayload,
@@ -728,6 +734,7 @@ index 0000000000000000000000000000000000000000..74c513cff035448abf5500c83b22b601
 +      })
 +    ).toEqual({
 +      availableCount: 1,
++      applicableCount: 0,
 +      credits: null,
 +      invalidPayload: false,
 +    });
@@ -736,6 +743,7 @@ index 0000000000000000000000000000000000000000..74c513cff035448abf5500c83b22b601
 +  test('distinguishes a successful empty detail list', () => {
 +    expect(normalizeCodexResetCreditsPayload({ credits: [], available_count: 0 })).toEqual({
 +      availableCount: 0,
++      applicableCount: null,
 +      credits: [],
 +      invalidPayload: false,
 +    });
@@ -859,9 +867,20 @@ index 0000000000000000000000000000000000000000..74c513cff035448abf5500c83b22b601
 +  test('rejects invalid payloads without pretending detail is empty', () => {
 +    expect(normalizeCodexResetCreditsPayload('not-json')).toEqual({
 +      availableCount: null,
++      applicableCount: null,
 +      credits: null,
 +      invalidPayload: true,
 +    });
++  });
++
++  test('keeps a reported applicable count of zero from the detail payload', () => {
++    expect(
++      normalizeCodexResetCreditsPayload({
++        credits: [],
++        available_count: 2,
++        applicable_available_count: 0,
++      }).applicableCount
++    ).toBe(0);
 +  });
 +});
 +

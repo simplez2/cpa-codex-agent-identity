@@ -177,7 +177,7 @@ func (c Client) lookupRelease(ctx context.Context, httpClient *http.Client, gith
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return StateUnknown, false, fmt.Errorf("authorization: HTTP %d", status)
 	case http.StatusOK:
-		verified, err := releaseHasImmutableAssets(body)
+		verified, err := releaseHasImmutableAssets(body, tag)
 		if err != nil {
 			return StateUnknown, false, err
 		}
@@ -187,7 +187,11 @@ func (c Client) lookupRelease(ctx context.Context, httpClient *http.Client, gith
 	}
 }
 
-func releaseHasImmutableAssets(body []byte) (bool, error) {
+func releaseHasImmutableAssets(body []byte, tag string) (bool, error) {
+	version := strings.TrimPrefix(strings.TrimSpace(tag), "v")
+	if version == "" || version == tag {
+		return false, errors.New("network: release tag has no version")
+	}
 	var release struct {
 		Assets []struct {
 			Name string `json:"name"`
@@ -196,18 +200,23 @@ func releaseHasImmutableAssets(body []byte) (bool, error) {
 	if err := json.Unmarshal(body, &release); err != nil {
 		return false, fmt.Errorf("network: invalid release response")
 	}
-	var checksums, zip, archive bool
+	required := []string{
+		"checksums.txt",
+		fmt.Sprintf("codex-agent-identity_%s_linux_amd64.zip", version),
+		fmt.Sprintf("codex-agent-identity_%s_linux_arm64.zip", version),
+		fmt.Sprintf("cpa-codex-agent-identity-sidecar_%s_linux_amd64.tar.gz", version),
+		fmt.Sprintf("cpa-codex-agent-identity-sidecar_%s_linux_arm64.tar.gz", version),
+	}
+	present := make(map[string]bool, len(release.Assets))
 	for _, asset := range release.Assets {
-		switch {
-		case asset.Name == "checksums.txt":
-			checksums = true
-		case strings.HasSuffix(asset.Name, ".zip"):
-			zip = true
-		case strings.HasSuffix(asset.Name, ".tar.gz"):
-			archive = true
+		present[asset.Name] = true
+	}
+	for _, name := range required {
+		if !present[name] {
+			return false, nil
 		}
 	}
-	return checksums && zip && archive, nil
+	return true, nil
 }
 
 func (c Client) lookupImage(ctx context.Context, httpClient *http.Client, registry, repository, tag string) (string, string, error) {
@@ -255,8 +264,10 @@ func (c Client) registryToken(ctx context.Context, httpClient *http.Client, regi
 	if err != nil {
 		return "", fmt.Errorf("network: %w", err)
 	}
-	if strings.TrimSpace(c.Token) != "" {
-		request.Header.Set("Authorization", "Bearer "+c.Token)
+	if token := strings.TrimSpace(c.Token); token != "" {
+		// GHCR's token service expects the GitHub token as an HTTP Basic
+		// password. A Bearer credential on this exchange is rejected.
+		request.SetBasicAuth("token", token)
 	}
 	response, err := httpClient.Do(request)
 	if err != nil {

@@ -22,8 +22,8 @@
 +  }
 +};
 +
-+const requireJSONLookingContent = (body: unknown): void => {
-+  if (typeof body !== 'string') return;
++const requireJSONLookingContent = (statusCode: number, body: unknown): void => {
++  if (statusCode < 200 || statusCode >= 300 || typeof body !== 'string') return;
 +  const trimmed = body.trim();
 +  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return;
 +  JSON.parse(trimmed);
@@ -32,7 +32,7 @@
 +const normalizeApiCallResult = (response: Record<string, unknown>): ApiCallResult => {
 +  const statusCode = Number(response?.status_code ?? 0);
 +  const header = (response?.header ?? {}) as Record<string, string[]>;
-+  requireJSONLookingContent(response?.body);
++  requireJSONLookingContent(statusCode, response?.body);
 +  const { bodyText, body } = normalizeBody(response?.body);
 +
 +  return {

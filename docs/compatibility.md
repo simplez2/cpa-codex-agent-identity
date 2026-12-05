@@ -56,13 +56,13 @@ This is an illustrative response shape, **not a promised balance**.
   times, expiry times, or credit IDs. Individual selection is unavailable.
   Do not substitute the quota window's reset time, and do not describe a
   missing date as a credit that never expires.
-- Per-credit dates and selection are offered only when the payload includes
-  the credit ID and the corresponding timestamp. An expired credit is not
-  selectable. A credit ID with no timestamp can be identified, but its date
-  stays unavailable.
+- Selection is offered when the payload includes the credit ID. A per-credit
+  date is shown only when that timestamp is present. An expired credit is not
+  selectable. A credit ID with no timestamp can still be selected, but its date
+  stays unavailable and is not treated as never expiring.
 - The optional [management overlay](../management-overlay/README.md) shows that
-  explanation and can select a credit only when IDs and dates were actually
-  returned. It is not included by merely installing the `.so`, and it does not
+  explanation and can select a credit when an ID was returned, whether or not
+  a date was returned. It is not included by merely installing the `.so`, and it does not
   replace CPA's credential controls. Live redemption is not part of acceptance.
 - The direct sidecar `POST /v0/management/api-call` wrapper returns the upstream
   JSON in `body`. The authenticated CPA plugin route

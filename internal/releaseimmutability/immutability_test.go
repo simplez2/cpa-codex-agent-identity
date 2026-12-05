@@ -45,7 +45,7 @@ func TestDecidePublishingMatrix(t *testing.T) {
 func TestInspectMockedPublicationStates(t *testing.T) {
 	t.Parallel()
 	digest := "sha256:" + strings.Repeat("cd", 32)
-	assets := []map[string]string{{"name": "checksums.txt"}, {"name": "plugin.zip"}, {"name": "sidecar.tar.gz"}}
+	assets := versionedReleaseAssets("0.3.20")
 	tests := []struct {
 		name         string
 		releaseCode  int
@@ -102,6 +102,11 @@ func TestInspectMockedPublicationStates(t *testing.T) {
 					w.WriteHeader(test.releaseCode)
 					_ = json.NewEncoder(w).Encode(test.releaseBody)
 				case r.URL.Path == "/token":
+					user, password, ok := r.BasicAuth()
+					if !ok || user == "" || password == "" || strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+						http.Error(w, "basic auth required", http.StatusUnauthorized)
+						return
+					}
 					w.WriteHeader(test.tokenCode)
 					if test.tokenCode == http.StatusOK {
 						_ = json.NewEncoder(w).Encode(map[string]string{"token": "registry-token"})
@@ -144,6 +149,60 @@ func TestInspectMockedPublicationStates(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInspectRejectsReleaseMissingAnArchitecture(t *testing.T) {
+	t.Parallel()
+	assets := versionedReleaseAssets("0.3.20")
+	incomplete := assets[:len(assets)-1]
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			user, password, ok := r.BasicAuth()
+			if !ok || user == "" || password == "" {
+				http.Error(w, "basic auth required", http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"token": "registry-token"})
+			return
+		}
+		if strings.Contains(r.URL.Path, "/manifests/") {
+			w.Header().Set("Docker-Content-Digest", "sha256:"+strings.Repeat("ab", 32))
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"assets": incomplete})
+	}))
+	defer server.Close()
+	report, err := (Client{
+		HTTP:       server.Client(),
+		GitHubAPI:  server.URL,
+		Registry:   server.URL,
+		Token:      "github-token",
+		Repository: "simplez2/cpa-codex-agent-identity",
+		Tag:        "v0.3.20",
+	}).Inspect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := Decide(report)
+	if report.ReleaseState != StatePresent || report.ReleaseVerified || decision.Action != DecisionFailClosed {
+		t.Fatalf("report=%+v decision=%+v", report, decision)
+	}
+}
+
+func versionedReleaseAssets(version string) []map[string]string {
+	names := []string{
+		"checksums.txt",
+		"codex-agent-identity_" + version + "_linux_amd64.zip",
+		"codex-agent-identity_" + version + "_linux_arm64.zip",
+		"cpa-codex-agent-identity-sidecar_" + version + "_linux_amd64.tar.gz",
+		"cpa-codex-agent-identity-sidecar_" + version + "_linux_arm64.tar.gz",
+	}
+	assets := make([]map[string]string, 0, len(names))
+	for _, name := range names {
+		assets = append(assets, map[string]string{"name": name})
+	}
+	return assets
 }
 
 func TestInspectNetworkFailureIsNotMissing(t *testing.T) {
